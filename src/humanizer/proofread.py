@@ -156,6 +156,7 @@ def blocks_from_text(text: str) -> list[Block]:
     para: list[str] = []
     fence: list[str] = []
     table: list[str] = []
+    continuing = False  # the previous line was part of a list item
 
     def flush():
         if para:
@@ -166,13 +167,22 @@ def blocks_from_text(text: str) -> list[Block]:
             table.clear()
 
     for line in text.splitlines():
+        was_item = continuing
+        continuing = False
         if fence:
             fence.append(line)
             if _MD_FENCE.match(line) and line.strip().startswith(fence[0].strip()[:3]):
                 raw.append(("code", 0, "\n".join(fence), True))
                 fence = []
             continue
-        if _MD_TABLE.match(line) and not para:
+        if (raw and raw[-1][0] == "list-item" and not para and not table and line.strip()
+                and not _MD_FENCE.match(line) and not _MD_HEADING.match(line) and not _MD_BULLET.match(line)
+                and was_item):
+            # A wrapped list item: the next line continues it, indented or not.
+            kind, level, text, flag, marker = raw[-1]
+            raw[-1] = (kind, level, f"{text} {line.strip()}", flag, marker)
+            continuing = True
+        elif _MD_TABLE.match(line) and not para:
             table.append(line)
         elif _MD_FENCE.match(line):
             flush()
@@ -185,6 +195,7 @@ def blocks_from_text(text: str) -> list[Block]:
         elif m := _MD_BULLET.match(line):
             flush()
             raw.append(("list-item", 0, m.group(2).strip(), True, m.group(1)))
+            continuing = True
         else:
             para.append(line)
     flush()
@@ -380,6 +391,19 @@ def _restore_code(excerpt: str, text: str) -> str:
     return m.group(0) if m else excerpt
 
 
+_HTML_START = re.compile(
+    r"^\s*<(!doctype|html|head|body|main|article|section|header|footer|aside|nav|div|p|h[1-6]|ul|ol|li|dl"
+    r"|table|blockquote|figure|pre|span|a|strong|em)\b", re.IGNORECASE)
+_MARKDOWN_SIGNS = re.compile(r"^(#{1,6}\s|```|~~~)", re.MULTILINE)
+
+
+def looks_like_html(source: str) -> bool:
+    """A whole page or a fragment (<section>, <ul>, ...). A file that opens
+    with HTML but has Markdown headings or fences (a GitHub README with a
+    centered logo) stays Markdown."""
+    return bool(_HTML_START.match(source)) and not _MARKDOWN_SIGNS.search(source)
+
+
 def proofread(source: str, audience: str = "general", tone: str = "neutral",
               profile: Profile | None = None, is_url: bool | None = None,
               terms: list[str] | None = None) -> ProofreadReport:
@@ -396,7 +420,7 @@ def proofread(source: str, audience: str = "general", tone: str = "neutral",
             blocks = blocks_from_text(body)
         label = source.strip()
     else:
-        if re.match(r"^\s*<(!doctype|html|body|div|p|main|article|h\d)\b", source, re.IGNORECASE):
+        if looks_like_html(source):
             title, blocks = blocks_from_html(source)
         else:
             blocks = blocks_from_text(source)

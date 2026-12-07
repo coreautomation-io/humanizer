@@ -149,3 +149,9 @@ def test_lowercase_term_at_sentence_start(monkeypatch):
     assert any(i.rule == "SentenceCapitalization" for i in G.check(text).issues)
     assert not G.check(text, extra_words=["humanizer"]).issues
     assert not G.check("Install it with uv on any machine you use.", extra_words=["uv"]).issues
+
+
+@needs_harper
+def test_values_with_digits_not_spellchecked(monkeypatch):
+    monkeypatch.setenv("HUMANIZER_GRAMMAR", "1")
+    assert not G.check("Timeouts default to 5s, and the range fd7a:115c:a1e0::/48 is refused.").issues

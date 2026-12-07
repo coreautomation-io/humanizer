@@ -110,3 +110,40 @@ def test_tables_kept_and_not_checked():
     assert [b.kind for b in blocks] == ["heading", "table", "paragraph"]
     assert blocks[1].markdown() == "| Variable | Meaning |\n|---|---|\n| `X` | leverage the robust mlx vLLM thing, seamlessly |"
     assert check_text(md, audience="technical").passed
+
+
+def test_wrapped_list_items_join_their_continuation_lines():
+    md = ("## Steps\n\n1. Create a worktree of the repository and\n   start the worker inside it.\n"
+          "2. Run the checks,\nthen read the report.\n\nA paragraph after a blank line.")
+    blocks = blocks_from_text(md)
+    assert [(b.kind, b.text) for b in blocks[1:]] == [
+        ("list-item", "Create a worktree of the repository and start the worker inside it."),
+        ("list-item", "Run the checks, then read the report."),
+        ("paragraph", "A paragraph after a blank line.")]
+
+
+FRAGMENT = """<section id="install">
+  <h2>Install</h2>
+  <p>Build crew from source and put it on your PATH. Then check that it runs.</p>
+  <ul>
+    <li>Install Go and git.</li>
+    <li>Run <code>go build ./cmd/crew</code>.</li>
+  </ul>
+</section>"""
+
+
+def test_html_fragment_is_parsed_as_html():
+    from humanizer.proofread import looks_like_html, proofread
+    assert looks_like_html(FRAGMENT)
+    r = proofread(FRAGMENT, is_url=False)
+    assert [(b.kind, b.text) for b in r.blocks] == [
+        ("heading", "Install"),
+        ("paragraph", "Build crew from source and put it on your PATH. Then check that it runs."),
+        ("list-item", "Install Go and git."),
+        ("list-item", "Run `go build ./cmd/crew`.")]
+
+
+def test_markdown_opening_with_html_stays_markdown():
+    from humanizer.proofread import looks_like_html
+    readme = '<p align="center"><img src="logo.png"></p>\n\n# Tool\n\nSome text.'
+    assert not looks_like_html(readme)

@@ -88,6 +88,8 @@ def filter_issues(text: str, issues: list[GrammarIssue], terms: set[str] | froze
             continue
         if i.matched.strip() in terms:  # a listed term is correct as written, whatever the rule
             continue
+        if i.kind in SPELLING_KINDS and any(c.isdigit() for c in i.matched):
+            continue  # values and IDs, not words: 5s, 2xl, fd7a, a1e0
         if i.rule == "SentenceCapitalization":
             line_start = text.rfind("\n", 0, i.start) + 1
             if _LIST_LINE.match(text[line_start:i.start + 1]):
