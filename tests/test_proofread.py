@@ -111,3 +111,12 @@ def test_api_proofread_validation_and_text():
     assert r.status_code == 200
     body = r.json()
     assert body["summary"].get("ai-vocabulary") and body["model_prompt"].startswith("You are proofreading")
+
+
+def test_code_tags_kept_as_code_and_not_flagged():
+    _, blocks = blocks_from_html("<main><p>Set <code>notify_only</code> to warn instead of closing the position.</p></main>")
+    assert blocks[0].text == "Set `notify_only` to warn instead of closing the position."
+    r = proofread("<main><p>Set <code>notify_only</code> to warn instead of closing the position.</p></main>")
+    assert not [s for s in r.suggestions if s.category == "unformatted-identifiers"]
+    r = proofread("<main><p>Set notify_only to warn instead of closing the position.</p></main>")
+    assert [s for s in r.suggestions if s.category == "unformatted-identifiers"]

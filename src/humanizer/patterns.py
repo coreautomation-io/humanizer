@@ -10,6 +10,8 @@ from __future__ import annotations
 # Words and phrases LLMs overuse. Value = suggested direction.
 AI_VOCAB: dict[str, str] = {
     r"\bdelv(e|es|ed|ing)\b": "use 'look at', 'dig into', or cut",
+    r"\ba (powerful|versatile|comprehensive)( and \w+)? (tool|platform|solution|framework)\b": "cut the sales label; say what it does",
+    r"\b(straightforward|simple), (efficient|fast|quick),? and \w+\b": "cut the adjective pile; state one concrete fact or nothing",
     r"\btapestry\b": "cut the metaphor; say what you mean",
     r"\btestament to\b": "say 'shows' or 'proves'",
     r"\bcrucial\b": "use 'key', 'important', or cut",
@@ -64,6 +66,8 @@ AI_VOCAB: dict[str, str] = {
 CHATBOT_FRAMING: dict[str, str] = {
     r"^\s*(certainly|absolutely|of course|sure)[!,.]": "delete the chatbot acknowledgement",
     r"\bgreat question\b": "delete",
+    r"\bcongratulations\b": "delete; say what the reader can do next, if anything",
+    r"\bin this (chapter|section|guide|article|tutorial),? (we|you) will\b": "delete the preview; start with the first real point",
     r"\bi hope this helps\b": "delete",
     r"\blet me know if you (have any|need any|'?d like)\b": "delete the offer",
     r"\bfeel free to\b": "delete or rephrase as a direct instruction",

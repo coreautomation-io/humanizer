@@ -13,6 +13,7 @@ dependencies = [
 
 [project.scripts]
 humanize = "humanizer.cli:main"
+crew-check-humanize = "humanizer.cli:crew_check"
 
 [dependency-groups]
 dev = [

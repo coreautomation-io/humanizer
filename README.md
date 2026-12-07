@@ -89,6 +89,61 @@ It uses the model from your `HUMANIZER_*` settings, and the meaning check uses `
 
 The output is the corrected content as Markdown, plus `changes`: each block's status (`safe-fixed`, `corrected` or `rejected`), before and after text, and reasons. For a URL it returns the page's content. It can't write back into your site's HTML. The model fixes only problems the checks found, so errors Harper misses (like "The plan cost $20") stay unless they're listed.
 
+## Check mode (for crew, CI and other task runners)
+
+`humanize check` is a pass/fail gate for Markdown files. It makes no model calls and takes about a second. It exits 1 when a file needs work and prints a short, specific list of what to fix, so a model retrying the task can act on it directly.
+
+```bash
+humanize check docs/guide/*.md -a technical     # exit 0 = all pass, 1 = something to fix, 2 = missing file
+humanize check ch.md --advice                   # also list the optional suggestions
+humanize check ch.md --json
+```
+
+```
+docs/guide/01-install.md: FAIL | score 74/100 | audience: technical | 3 problem(s) to fix
+1. [block 3, section "What you'll do"] ai-vocabulary: Replace overused AI vocabulary: 'robust' → use 'strong', 'reliable', or be specific | ...
+   flagged: "crew, a powerful and robust tool that seamlessly"
+2. [block 5, section "Steps"] run-on: Break up sentences over 35 words.
+   flagged: "First, you will need to ensure that you have Go installed on your system, because crew is"
+Fix only these problems. Keep every command, path, number and name as written.
+```
+
+- **What fails:** spelling and grammar errors, any warning, and these at any severity: AI vocabulary, chatbot framing, the "not X, it's Y" template, packed decision logic and run-on sentences. Everything else is optional advice and doesn't fail the check.
+- **Code is skipped.** Fenced code blocks and inline code are never checked as prose.
+- **Project terms:** put product names and jargon, one per line, in `humanizer-terms.txt`. The check finds it by walking up from each file to the repository root. Add more lists with `--terms FILE`.
+- **The output is capped** at 10 problems per file (`--max`), to keep retry feedback small.
+
+### With crew
+
+[crew](https://github.com/coreautomation-io/crew) splits big work into small tasks for a local model and decides when a task is done by running checks. Install humanizer as a tool, so crew can find it as a check plug-in:
+
+```bash
+uv tool install --editable /path/to/humanizer    # puts humanize and crew-check-humanize on PATH
+```
+
+Then add it to a recipe's checks. The model writes the chapter, the check scores it, and on a failure crew hands the check's output to the next attempt:
+
+```yaml
+vars:
+  audience: technical
+recipes:
+  chapter:
+    params: [file]
+    edit: ["docs/guide/{file}.md"]
+    context:
+      - note: Write for {audience} readers. Short sentences, plain words, one idea per sentence.
+    check:
+      - grep -q '^## Steps' {edit}
+      - crew check doc-links {edit}
+      - "crew check humanize {edit} -a {audience}"
+```
+
+Commit `humanizer-terms.txt` to the repository, so the worker's checkout has it. A worker may only edit its task's files, so the check tells it to report an unknown term rather than "fixing" it.
+
+The check covers how the prose reads, not whether it's correct. Keep crew's `review` task for accuracy. In testing, the 35B model fixed a failing chapter in one retry (about 3 seconds).
+
+## Audiences and tones
+
 ## Audiences and tones
 
 Audiences: `general`, `executive`, `technical`, `customer`, `academic`, `casual`

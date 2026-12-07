@@ -103,3 +103,34 @@ def test_typos_fixed_without_model_when_style_passes(monkeypatch):
     assert res.changed and res.passes == 0
     assert "received good feedback from the first teams" in res.text
     assert res.fixes == ["recieved → received", "the the → the"]
+
+
+# ---------- false-alarm filters ----------
+
+def test_identifier_pattern():
+    found = {m.group(0) for m in G.IDENTIFIER.finditer(
+        "Set notify_only, see wheel.order.placed, e.g. this, i.e. that, and call_stop_loss.")}
+    assert found == {"notify_only", "wheel.order.placed", "call_stop_loss"}
+
+
+def test_filter_drops_flags_in_code_names_settings_and_list_items():
+    text = "- the open short put positions;\n\nUse Min Credit here. Under notify_only only the bot warns. Their done."
+    def at(word, rule, kind="Grammar"):
+        i = text.index(word)
+        return G.GrammarIssue(rule, kind, i, i + len(word), "m", word, [])
+    issues = [at("the open", "SentenceCapitalization"),          # list item continuing a sentence
+              at("Min", "ExpandMinimum", "WordChoice"),          # inside a setting name
+              at("only only", "RepeatedWords", "Repetition"),    # overlaps a code name
+              at("Their", "TheirToTheyre")]                      # real error: kept
+    assert [i.rule for i in G.filter_issues(text, issues)] == ["TheirToTheyre"]
+
+
+@needs_harper
+def test_real_harper_wheel_style_text_is_quiet(monkeypatch):
+    monkeypatch.setenv("HUMANIZER_GRAMMAR", "1")
+    text = ("The run checks:\n\n- the open short put positions on the underlying;\n- whether any order is working.\n\n"
+            "Each new order must clear Min Credit, and Cooldown Hours must pass. The log line is wheel.order.placed, and "
+            "under notify_only only the bot warns.")
+    rep = lint(text, resolve_profile("technical"))
+    assert not ({"grammar", "spelling", "word-choice"} & rep.codes), [i.instruction() for i in rep.issues]
+    assert "unformatted-identifiers" in rep.codes

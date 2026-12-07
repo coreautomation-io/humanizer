@@ -135,7 +135,7 @@ def _apply_safe(text: str, suggestions: list[Suggestion]) -> tuple[str, list[str
 
 
 def _document(blocks: list[Block], texts: dict[int, str]) -> str:
-    return "\n\n".join(Block(b.id, b.kind, texts[b.id], b.level, b.section).markdown() for b in blocks)
+    return "\n\n".join(Block(b.id, b.kind, texts[b.id], b.level, b.section, b.marker).markdown() for b in blocks)
 
 
 def _labelled(ids: list[int], texts: dict[int, str]) -> str:
@@ -167,7 +167,7 @@ def apply_corrections(
     remaining = [s for s in report.suggestions if not s.safe]
     section_notes = {s.section for s in remaining if s.block is None}
     targets = sorted({s.block for s in remaining if s.block is not None}
-                     | {b.id for b in report.blocks if b.section in section_notes and b.kind != "heading"})
+                     | {b.id for b in report.blocks if b.section in section_notes and b.kind not in ("heading", "code")})
     has_block_issue = {s.block for s in remaining if s.block is not None}
 
     doc_words = G.auto_dictionary(_document(report.blocks, texts))

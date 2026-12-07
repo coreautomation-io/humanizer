@@ -24,7 +24,7 @@ USER_AGENT = "humanizer-proofread/0.1"
 
 # Checks that make sense on a single block vs. across a section.
 BLOCK_CODES = {"chatbot-framing", "ai-vocabulary", "hedging", "contrast-template", "dense-logic",
-               "run-on", "inline-settings"}
+               "run-on", "inline-settings", "unformatted-identifiers"}
 SECTION_CODES = {"monotone-rhythm", "long-sentences", "reading-level-high", "reading-level-low",
                  "rule-of-three", "dash-overuse", "passive-voice", "repetitive-openers", "exclamations", "emoji"}
 
@@ -34,16 +34,21 @@ SECTION_CODES = {"monotone-rhythm", "long-sentences", "reading-level-high", "rea
 @dataclass
 class Block:
     id: int
-    kind: str  # heading | paragraph | list-item
+    kind: str  # heading | paragraph | list-item | code (fenced; kept, never checked)
     text: str
     level: int = 0  # heading level
     section: str = ""
+    marker: str = "-"  # list-item marker as written ("-", "1.")
+
+    @property
+    def prose(self) -> bool:
+        return self.kind != "code"
 
     def markdown(self) -> str:
         if self.kind == "heading":
             return "#" * max(1, self.level) + " " + self.text
         if self.kind == "list-item":
-            return "- " + self.text
+            return f"{self.marker or '-'} " + self.text
         return self.text
 
 
@@ -52,6 +57,7 @@ _BLOCK = {"p", "li", "blockquote", "figcaption", "td", "th", "dd", "dt", "summar
           "div", "section", "article", "main", "header", "aside", "ul", "ol", "table", "tr", "br", "hr",
           "h1", "h2", "h3", "h4", "h5", "h6"}
 _VOID = {"br", "hr", "img", "input", "meta", "link", "source", "wbr"}
+_CODE_TAGS = {"code", "kbd", "samp", "tt"}
 _JOIN = "\x00"  # marks an inline-tag boundary; becomes a space only between two letters
 
 
@@ -93,6 +99,8 @@ class _Extractor(HTMLParser):
             return
         if tag in _BLOCK:
             self._flush()
+        elif tag in _CODE_TAGS:
+            self.buf.append("`")
         else:
             self.buf.append(_JOIN)
         if tag in ("main", "article"):
@@ -110,6 +118,8 @@ class _Extractor(HTMLParser):
             return
         if tag in _BLOCK:
             self._flush()
+        elif tag in _CODE_TAGS:
+            self.buf.append("`")
         else:
             self.buf.append(_JOIN)
         if tag in ("main", "article") and self.in_main:
@@ -136,12 +146,14 @@ def blocks_from_html(html: str) -> tuple[str, list[Block]]:
 
 
 _MD_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
-_MD_BULLET = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s+(.*)$")
+_MD_BULLET = re.compile(r"^\s*([-*+•]|\d+[.)])\s+(.*)$")
+_MD_FENCE = re.compile(r"^\s*(```|~~~)")
 
 
 def blocks_from_text(text: str) -> list[Block]:
-    raw: list[tuple[str, int, str, bool]] = []
+    raw: list[tuple] = []
     para: list[str] = []
+    fence: list[str] = []
 
     def flush():
         if para:
@@ -149,29 +161,40 @@ def blocks_from_text(text: str) -> list[Block]:
             para.clear()
 
     for line in text.splitlines():
-        if not line.strip():
+        if fence:
+            fence.append(line)
+            if _MD_FENCE.match(line) and line.strip().startswith(fence[0].strip()[:3]):
+                raw.append(("code", 0, "\n".join(fence), True))
+                fence = []
+            continue
+        if _MD_FENCE.match(line):
+            flush()
+            fence = [line]
+        elif not line.strip():
             flush()
         elif m := _MD_HEADING.match(line):
             flush()
             raw.append(("heading", len(m.group(1)), m.group(2).strip(), True))
         elif m := _MD_BULLET.match(line):
             flush()
-            raw.append(("list-item", 0, m.group(1).strip(), True))
+            raw.append(("list-item", 0, m.group(2).strip(), True, m.group(1)))
         else:
             para.append(line)
     flush()
+    if fence:  # unclosed fence: keep it as code
+        raw.append(("code", 0, "\n".join(fence), True))
     return _finish(raw)
 
 
 def _finish(raw: list[tuple[str, int, str, bool]]) -> list[Block]:
     blocks: list[Block] = []
     section = ""
-    for kind, level, text, _ in raw:
-        if blocks and blocks[-1].text == text:
+    for kind, level, text, _, *rest in raw:
+        if blocks and blocks[-1].text == text and kind != "code":
             continue  # repeated text (e.g. a heading echoed in a label)
         if kind == "heading":
             section = text
-        blocks.append(Block(len(blocks) + 1, kind, text, level, section))
+        blocks.append(Block(len(blocks) + 1, kind, text, level, section, rest[0] if rest else "-"))
     return blocks
 
 
@@ -239,7 +262,7 @@ class ProofreadReport:
     def affected_blocks(self) -> list[Block]:
         ids = {s.block for s in self.suggestions if s.block is not None}
         sections = {s.section for s in self.suggestions if s.block is None}
-        return [b for b in self.blocks if b.id in ids or (b.section in sections and b.kind != "heading")]
+        return [b for b in self.blocks if b.id in ids or (b.section in sections and b.kind not in ("heading", "code"))]
 
     def model_prompt(self, suggestions: list[Suggestion] | None = None, texts: dict[int, str] | None = None,
                      feedback: dict[int, str] | None = None) -> str:
@@ -278,7 +301,7 @@ class ProofreadReport:
         ]
         sections = set(section_notes)
         for b in self.blocks:
-            if b.id not in by_block and not (b.section in sections and b.kind != "heading"):
+            if b.id not in by_block and not (b.section in sections and b.kind not in ("heading", "code")):
                 continue
             lines.append(f"[block {b.id}] ({b.kind}{', section: ' + b.section if b.section and b.kind != 'heading' else ''})")
             lines.append(texts.get(b.id, b.text))
@@ -340,8 +363,19 @@ def _strip_ellipsis(s: str) -> str:
     return s.strip("…").strip()
 
 
+def _restore_code(excerpt: str, text: str) -> str:
+    """The linter replaces inline code with CODE; map an excerpt back to the
+    block's own words so it can be found in the source."""
+    if "CODE" not in excerpt:
+        return excerpt
+    pattern = r"\s+".join(re.escape(w) for w in excerpt.split()).replace("CODE", r"`[^`\n]+`")
+    m = re.search(pattern, text)
+    return m.group(0) if m else excerpt
+
+
 def proofread(source: str, audience: str = "general", tone: str = "neutral",
-              profile: Profile | None = None, is_url: bool | None = None) -> ProofreadReport:
+              profile: Profile | None = None, is_url: bool | None = None,
+              terms: list[str] | None = None) -> ProofreadReport:
     """Proofread a URL or a block of text (HTML, Markdown or plain)."""
     profile = profile or resolve_profile(audience, tone)
     if is_url is None:
@@ -372,6 +406,8 @@ def proofread(source: str, audience: str = "general", tone: str = "neutral",
     # Harper run can be mapped back to blocks.
     parts, spans, pos = [], [], 0
     for b in blocks:
+        if not b.prose:
+            continue
         md = b.markdown()
         offset = len(md) - len(b.text)  # heading/bullet prefix
         spans.append((pos + offset, pos + len(md), b))
@@ -381,7 +417,7 @@ def proofread(source: str, audience: str = "general", tone: str = "neutral",
 
     grammar_status = "off"
     if G.enabled() and doc:
-        g = G.check(doc)
+        g = G.check(doc, extra_words=terms)
         grammar_status = "harper" if g.available else (g.error or "unavailable")
         assumed = sorted({w for w in G.auto_dictionary(doc) if w[0].isupper() or not w.endswith("s")}
                          & set(re.findall(r"[A-Za-z]+", doc)) - set(_common_words(doc)))
@@ -401,18 +437,18 @@ def proofread(source: str, audience: str = "general", tone: str = "neutral",
 
     # Phrase- and sentence-level style problems, per block.
     for b in blocks:
-        if b.kind == "heading" or len(b.text.split()) < 4:
+        if b.kind in ("heading", "code") or len(b.text.split()) < 4:
             continue
         for issue in lint(b.text, profile, grammar=False).issues:
             if issue.code in BLOCK_CODES:
-                excerpt = _strip_ellipsis(issue.excerpts[0]) if issue.excerpts else ""
+                excerpt = _restore_code(_strip_ellipsis(issue.excerpts[0]), b.text) if issue.excerpts else ""
                 add(block=b.id, section=b.section, category=issue.code, severity=_severity(issue),
                     issue=issue.message, excerpt=excerpt)
 
     # Rhythm, reading level and patterns that only show across a section.
     sections: dict[str, list[Block]] = {}
     for b in blocks:
-        if b.kind != "heading":
+        if b.kind not in ("heading", "code"):
             sections.setdefault(b.section, []).append(b)
     for name, members in sections.items():
         text = "\n\n".join(m.markdown() for m in members)

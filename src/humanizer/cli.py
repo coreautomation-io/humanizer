@@ -2,6 +2,7 @@
 
   humanize fix  [FILE|-] [-a AUDIENCE] [-t TONE] [--json] [-o OUT]
   humanize lint [FILE|-] [-a AUDIENCE] [--json]
+  humanize check FILE... [-a AUDIENCE] [--terms FILE]   (exit 1 if a file needs work)
   humanize profiles
   humanize serve [--host H] [--port P]
 """
@@ -106,6 +107,36 @@ def _apply(report, args) -> int:
     return 0
 
 
+def _check(args) -> int:
+    from .check import check_file
+    results, missing = [], []
+    for f in args.files:
+        if not Path(f).is_file():
+            missing.append(f)
+            continue
+        results.append(check_file(f, args.audience, args.tone, args.terms))
+    for f in missing:
+        print(f"humanize check: no such file: {f}", file=sys.stderr)
+    if args.json:
+        print(json.dumps([r.to_dict() for r in results], indent=2))
+    else:
+        for r in results:
+            print(r.format(args.max))
+            if args.advice and r.advice:
+                print("Optional:")
+                for s in r.advice[: args.max]:
+                    where = f"block {s.block}" if s.block else f'section "{s.section}"'
+                    print(f"  - [{where}] {s.category}: {s.issue}" + (f' ("{s.excerpt}")' if s.excerpt else ""))
+    if missing:
+        return 2
+    return 0 if all(r.passed for r in results) else 1
+
+
+def crew_check() -> int:
+    """Entry point for `crew-check-humanize`, so crew runs it as `crew check humanize FILE...`."""
+    return main(["check", *sys.argv[1:]])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="humanize", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -145,6 +176,17 @@ def main(argv: list[str] | None = None) -> int:
     pr.add_argument("--no-verify", action="store_true", help="with --apply: skip the meaning check")
     pr.add_argument("-p", "--passes", type=int, default=2, help="with --apply: attempts per block (default 2)")
 
+    ck = sub.add_parser("check", help="pass/fail gate for Markdown files (for crew, CI); exit 1 if any needs work")
+    ck.add_argument("files", nargs="+", help="Markdown or text files")
+    ck.add_argument("-a", "--audience", default="general", help=f"{', '.join(AUDIENCES)} or free text")
+    ck.add_argument("-t", "--tone", default="neutral", help=f"{', '.join(TONES)} or free text")
+    ck.add_argument("--terms", action="append", help="extra word list of names/terms (repeatable); "
+                    "humanizer-terms.txt is found automatically")
+    ck.add_argument("--max", type=int, default=10, help="problems to list per file (default 10)")
+    ck.add_argument("--advice", action="store_true", help="also list the optional suggestions")
+    ck.add_argument("--json", action="store_true")
+    ck.add_argument("--no-grammar", action="store_true", help="skip the Harper spelling/grammar check")
+
     sub.add_parser("profiles", help="list audience and tone presets")
 
     sv = sub.add_parser("serve", help="run the HTTP API")
@@ -172,6 +214,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "proofread":
         return _proofread(args)
+
+    if args.cmd == "check":
+        return _check(args)
 
     text = _read(args.file)
     if not text.strip():

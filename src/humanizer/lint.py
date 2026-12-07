@@ -85,6 +85,20 @@ def is_dense_logic(sentence: str) -> bool:
     return (semis >= 2 and conds >= 2) or elses >= 2 or conds >= 4 or (semis >= 3 and len(words(sentence)) > 40)
 
 
+def effective_length(sentence: str) -> int:
+    """Words a reader has to hold at once. A colon followed by a list of 3+
+    short items ("…its full case: the payoff, why it ranks, …") reads as the
+    lead-in plus one item at a time, so it counts as lead-in + longest item."""
+    n = len(words(sentence))
+    if ":" not in sentence or is_dense_logic(sentence):
+        return n
+    lead, _, rest = sentence.partition(":")
+    items = [i for i in re.split(r"[,;]", rest.rstrip(" .!?")) if words(i)]
+    if len(items) >= 3 and all(len(words(i)) <= 10 for i in items):
+        return len(words(lead)) + max(len(words(i)) for i in items)
+    return n
+
+
 def strip_code(text: str) -> str:
     text = normalize(text)
     text = _CODE_FENCE.sub(" ", text)
@@ -227,6 +241,15 @@ def lint(text: str, profile: Profile | None = None, structured: bool = False,
             10,
             orphans[:3],
         ))
+    idents = sorted({m.group(0) for m in G.IDENTIFIER.finditer(clean)
+                     if not re.search(r"\.(com|io|org|net|dev|ai|app|co|html?|md)$", m.group(0))})
+    if idents:
+        issues.append(Issue(
+            "unformatted-identifiers",
+            "Code names are written as plain words. Format them as code (`like_this`) so readers know they're identifiers.",
+            1,
+            idents[:6],
+        ))
     settings = _INLINE_SETTING.findall(clean)
     if len(settings) >= 2 and not structured:
         issues.append(Issue(
@@ -246,13 +269,18 @@ def lint(text: str, profile: Profile | None = None, structured: bool = False,
             f"Sentence lengths are too uniform (variation {cv}). Mix short sentences (3-8 words) with longer ones.",
             10,
         ))
-    if lengths and avg_len > aud.target_sentence_len * 1.4:
+    # Length checks use effective length (colon lists count by their parts).
+    # The average needs 3+ sentences: with fewer it is just one sentence's
+    # length, and single long sentences are the run-on check's job.
+    eff = [effective_length(s) for s in sentences if words(s)]
+    eff_avg = round(statistics.mean(eff), 1) if eff else 0.0
+    if len(eff) >= 3 and eff_avg > aud.target_sentence_len * 1.4:
         issues.append(Issue(
             "long-sentences",
-            f"Average sentence is {avg_len} words; target is about {aud.target_sentence_len}. Split the long ones.",
+            f"Average sentence is {eff_avg} words; target is about {aud.target_sentence_len}. Split the long ones.",
             6,
         ))
-    very_long = [s for s in sentences if len(words(s)) > 35]
+    very_long = [s for s in sentences if effective_length(s) > 35]
     if very_long:
         issues.append(Issue(
             "run-on",

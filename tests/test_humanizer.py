@@ -72,6 +72,49 @@ def test_style_leakage_flagged():
         assert "chatbot-framing" in codes(lint(t)), t
 
 
+COLON_LIST = ("Each suggestion opens to its full case: the payoff, why it ranks where it does, "
+              "how it fits your limits, and what could go wrong.")
+
+
+def test_effective_length_of_colon_list():
+    from humanizer.lint import effective_length
+    assert effective_length(COLON_LIST) == 7 + 6          # lead-in + longest item
+    # a colon followed by long clauses is not a scannable list
+    long_clause = ("Note: the export runs in the background and emails a link when it finishes, "
+                   "which for a typical account takes about four minutes to complete.")
+    assert effective_length(long_clause) == len(long_clause.split())
+
+
+def test_dense_logic_never_counts_as_a_list():
+    from humanizer.lint import effective_length, words
+    dense = [x for x in DTE_TEXT.split(". ") if x.startswith("Three answers")][0]
+    assert effective_length(dense) == len(words(dense))
+    assert {"long-sentences", "run-on", "dense-logic"} <= codes(lint(DTE_TEXT, resolve_profile("technical")))
+
+
+def test_single_sentence_section_not_flagged_for_average():
+    assert "long-sentences" not in codes(lint(COLON_LIST, resolve_profile("customer")))
+    one_long = ("The platform keeps its database and your broker sign-in on the machine you run it on "
+                "rather than on our servers, and paper accounts work the same way.")
+    assert "long-sentences" not in codes(lint(one_long, resolve_profile("customer")))
+
+
+def test_long_sentences_still_flagged_with_enough_sentences():
+    s = ("The export runs in the background for every account and sends an email with a download link "
+         "when the file is ready for you. ")
+    assert "long-sentences" in codes(lint(s * 3, resolve_profile("customer")))
+
+
+def test_colon_list_run_on_exempt_but_real_run_on_flagged():
+    big_list = ("You can filter by: price, volume, open interest, implied volatility, delta, days to expiration, "
+                "sector, earnings date, dividend date, spread width, and liquidity score.")
+    assert "run-on" not in codes(lint(big_list))
+    real = ("The export runs in the background and sends an email with a link when it finishes, which for a "
+            "typical account takes about four minutes, although very large accounts with many years of history "
+            "can take longer than that.")
+    assert "run-on" in codes(lint(real))
+
+
 def test_monotone_rhythm():
     text = " ".join(["The team reviewed the quarterly numbers in detail today."] * 8)
     assert "monotone-rhythm" in codes(lint(text))

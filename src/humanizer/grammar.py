@@ -35,6 +35,9 @@ WORD_CHOICE_KINDS = {"Style", "Enhancement", "Redundancy", "WordChoice", "Region
 
 _ACRONYM = re.compile(r"\b[A-Z][A-Z0-9&]{1,7}\b")
 _NAME = re.compile(r"\b[A-Z][a-z]+(?: [A-Z][a-z]+){1,4}\b")
+# Code names written as plain words: snake_case and dotted.names (not e.g./i.e.).
+IDENTIFIER = re.compile(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b|\b[a-z][a-z0-9]+(?:\.[a-z][a-z0-9]+)+\b")
+_LIST_LINE = re.compile(r"^\s*(?:[-*+•]|\d+[.)])\s")
 _SUGGESTION = re.compile(r"^(?:Replace with|Insert|Remove):?\s*[“\"](.*)[”\"]\s*$")
 
 
@@ -67,6 +70,25 @@ class GrammarResult:
     issues: list[GrammarIssue] = field(default_factory=list)
     dictionary_words: list[str] = field(default_factory=list)
     error: str | None = None
+
+
+def filter_issues(text: str, issues: list[GrammarIssue]) -> list[GrammarIssue]:
+    """Drop Harper flags that are false alarms in technical writing:
+    anything inside a code name (notify_only, wheel.order.placed) or a
+    multi-word setting/product name (Min Credit, Cooldown Hours), and
+    sentence capitalization inside list items (items often continue a
+    sentence: "the open positions;")."""
+    protected = [m.span() for m in IDENTIFIER.finditer(text)] + [m.span() for m in _NAME.finditer(text)]
+    keep = []
+    for i in issues:
+        if any(a < i.end and i.start < b for a, b in protected):
+            continue
+        if i.rule == "SentenceCapitalization":
+            line_start = text.rfind("\n", 0, i.start) + 1
+            if _LIST_LINE.match(text[line_start:i.start + 1]):
+                continue
+        keep.append(i)
+    return keep
 
 
 def harper_path() -> str | None:
@@ -153,7 +175,8 @@ def check(text: str, extra_words: list[str] | None = None, dialect: str | None =
     words = tuple(sorted(set(auto_dictionary(text)) | set(user_dictionary()) | set(extra_words or [])))
     result = _check_cached(exe, text, words, dialect or os.environ.get("HUMANIZER_DIALECT", "us"))
     # Hand out copies so callers can't mutate the cached result.
-    return GrammarResult(result.available, list(result.issues), list(result.dictionary_words), result.error)
+    return GrammarResult(result.available, filter_issues(text, result.issues),
+                         list(result.dictionary_words), result.error)
 
 
 @functools.lru_cache(maxsize=256)
