@@ -134,3 +134,18 @@ def test_real_harper_wheel_style_text_is_quiet(monkeypatch):
     rep = lint(text, resolve_profile("technical"))
     assert not ({"grammar", "spelling", "word-choice"} & rep.codes), [i.instruction() for i in rep.issues]
     assert "unformatted-identifiers" in rep.codes
+
+
+@needs_harper
+def test_model_sizes_and_units_not_flagged(monkeypatch):
+    monkeypatch.setenv("HUMANIZER_GRAMMAR", "1")
+    assert not G.check("A 35B model beat the 8B model, with a 5 MB limit on each page.").issues
+
+
+@needs_harper
+def test_lowercase_term_at_sentence_start(monkeypatch):
+    monkeypatch.setenv("HUMANIZER_GRAMMAR", "1")
+    text = "The tool runs locally. humanizer checks each file in turn."
+    assert any(i.rule == "SentenceCapitalization" for i in G.check(text).issues)
+    assert not G.check(text, extra_words=["humanizer"]).issues
+    assert not G.check("Install it with uv on any machine you use.", extra_words=["uv"]).issues

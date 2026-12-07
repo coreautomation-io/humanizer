@@ -167,7 +167,7 @@ def apply_corrections(
     remaining = [s for s in report.suggestions if not s.safe]
     section_notes = {s.section for s in remaining if s.block is None}
     targets = sorted({s.block for s in remaining if s.block is not None}
-                     | {b.id for b in report.blocks if b.section in section_notes and b.kind not in ("heading", "code")})
+                     | {b.id for b in report.blocks if b.section in section_notes and b.prose and b.kind != "heading"})
     has_block_issue = {s.block for s in remaining if s.block is not None}
 
     doc_words = G.auto_dictionary(_document(report.blocks, texts))

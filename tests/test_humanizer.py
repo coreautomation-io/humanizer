@@ -414,3 +414,11 @@ def test_api_lint_and_profiles():
     assert "executive" in c.get("/profiles").json()["audiences"]
     r = c.post("/lint", json={"text": AI_TEXT, "audience": "executive"})
     assert r.status_code == 200 and r.json()["passed"] is False
+
+
+def test_tail_of_longer_list_is_not_a_triplet():
+    from humanizer.lint import lint as _lint
+    text = ("Audiences are general, executive, technical, customer, academic and casual. "
+            "Tones are neutral, friendly, formal, direct, persuasive and empathetic. "
+            "Pick one of each for every run you make with the tool today.")
+    assert "rule-of-three" not in _lint(text).codes

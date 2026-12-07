@@ -31,6 +31,8 @@ DEFAULT_DICTIONARY = Path.home() / ".config" / "humanizer" / "dictionary.txt"
 # Harper lint kinds, grouped by how we treat them.
 SPELLING_KINDS = {"Spelling", "Typo"}
 SKIP_KINDS = {"Readability", "Formatting"}  # our own linter covers these
+# Rules that misfire on ordinary technical writing: "35B model", "5 MB limit".
+SKIP_RULES = {"ExpandMemoryShorthands"}
 WORD_CHOICE_KINDS = {"Style", "Enhancement", "Redundancy", "WordChoice", "Regionalism"}
 
 _ACRONYM = re.compile(r"\b[A-Z][A-Z0-9&]{1,7}\b")
@@ -72,16 +74,19 @@ class GrammarResult:
     error: str | None = None
 
 
-def filter_issues(text: str, issues: list[GrammarIssue]) -> list[GrammarIssue]:
+def filter_issues(text: str, issues: list[GrammarIssue], terms: set[str] | frozenset = frozenset()) -> list[GrammarIssue]:
     """Drop Harper flags that are false alarms in technical writing:
     anything inside a code name (notify_only, wheel.order.placed) or a
     multi-word setting/product name (Min Credit, Cooldown Hours), and
     sentence capitalization inside list items (items often continue a
-    sentence: "the open positions;")."""
+    sentence: "the open positions;"), and any flag on a word from the
+    user's term lists ("humanizer checks...", "uv")."""
     protected = [m.span() for m in IDENTIFIER.finditer(text)] + [m.span() for m in _NAME.finditer(text)]
     keep = []
     for i in issues:
         if any(a < i.end and i.start < b for a, b in protected):
+            continue
+        if i.matched.strip() in terms:  # a listed term is correct as written, whatever the rule
             continue
         if i.rule == "SentenceCapitalization":
             line_start = text.rfind("\n", 0, i.start) + 1
@@ -155,7 +160,7 @@ def parse_harper_json(stdout: str) -> list[GrammarIssue]:
     issues = []
     for file_result in data:
         for lint in file_result.get("lints", []):
-            if lint.get("kind") in SKIP_KINDS:
+            if lint.get("kind") in SKIP_KINDS or lint.get("rule") in SKIP_RULES:
                 continue
             sugg = [p for p in (parse_suggestion(s) for s in lint.get("suggestions", [])) if p is not None]
             issues.append(GrammarIssue(
@@ -175,7 +180,8 @@ def check(text: str, extra_words: list[str] | None = None, dialect: str | None =
     words = tuple(sorted(set(auto_dictionary(text)) | set(user_dictionary()) | set(extra_words or [])))
     result = _check_cached(exe, text, words, dialect or os.environ.get("HUMANIZER_DIALECT", "us"))
     # Hand out copies so callers can't mutate the cached result.
-    return GrammarResult(result.available, filter_issues(text, result.issues),
+    terms = set(user_dictionary()) | set(extra_words or [])
+    return GrammarResult(result.available, filter_issues(text, result.issues, terms),
                          list(result.dictionary_words), result.error)
 
 

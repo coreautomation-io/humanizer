@@ -102,3 +102,11 @@ def test_cli_exit_codes(tmp_path: Path, capsys):
     assert main(["check", str(tmp_path / "missing.md")]) == 2
     out = capsys.readouterr().out
     assert "good.md: PASS" in out and "bad.md: FAIL" in out
+
+
+def test_tables_kept_and_not_checked():
+    md = "## Settings\n\n| Variable | Meaning |\n|---|---|\n| `X` | leverage the robust mlx vLLM thing, seamlessly |\n\nAfter the table."
+    blocks = blocks_from_text(md)
+    assert [b.kind for b in blocks] == ["heading", "table", "paragraph"]
+    assert blocks[1].markdown() == "| Variable | Meaning |\n|---|---|\n| `X` | leverage the robust mlx vLLM thing, seamlessly |"
+    assert check_text(md, audience="technical").passed

@@ -34,7 +34,7 @@ SECTION_CODES = {"monotone-rhythm", "long-sentences", "reading-level-high", "rea
 @dataclass
 class Block:
     id: int
-    kind: str  # heading | paragraph | list-item | code (fenced; kept, never checked)
+    kind: str  # heading | paragraph | list-item | code | table (code and tables are kept, never checked)
     text: str
     level: int = 0  # heading level
     section: str = ""
@@ -42,7 +42,7 @@ class Block:
 
     @property
     def prose(self) -> bool:
-        return self.kind != "code"
+        return self.kind not in ("code", "table")
 
     def markdown(self) -> str:
         if self.kind == "heading":
@@ -148,17 +148,22 @@ def blocks_from_html(html: str) -> tuple[str, list[Block]]:
 _MD_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
 _MD_BULLET = re.compile(r"^\s*([-*+•]|\d+[.)])\s+(.*)$")
 _MD_FENCE = re.compile(r"^\s*(```|~~~)")
+_MD_TABLE = re.compile(r"^\s*\|")
 
 
 def blocks_from_text(text: str) -> list[Block]:
     raw: list[tuple] = []
     para: list[str] = []
     fence: list[str] = []
+    table: list[str] = []
 
     def flush():
         if para:
             raw.append(("paragraph", 0, " ".join(s.strip() for s in para), True))
             para.clear()
+        if table:
+            raw.append(("table", 0, "\n".join(table), True))
+            table.clear()
 
     for line in text.splitlines():
         if fence:
@@ -167,7 +172,9 @@ def blocks_from_text(text: str) -> list[Block]:
                 raw.append(("code", 0, "\n".join(fence), True))
                 fence = []
             continue
-        if _MD_FENCE.match(line):
+        if _MD_TABLE.match(line) and not para:
+            table.append(line)
+        elif _MD_FENCE.match(line):
             flush()
             fence = [line]
         elif not line.strip():
@@ -262,7 +269,7 @@ class ProofreadReport:
     def affected_blocks(self) -> list[Block]:
         ids = {s.block for s in self.suggestions if s.block is not None}
         sections = {s.section for s in self.suggestions if s.block is None}
-        return [b for b in self.blocks if b.id in ids or (b.section in sections and b.kind not in ("heading", "code"))]
+        return [b for b in self.blocks if b.id in ids or (b.section in sections and b.prose and b.kind != "heading")]
 
     def model_prompt(self, suggestions: list[Suggestion] | None = None, texts: dict[int, str] | None = None,
                      feedback: dict[int, str] | None = None) -> str:
@@ -301,7 +308,7 @@ class ProofreadReport:
         ]
         sections = set(section_notes)
         for b in self.blocks:
-            if b.id not in by_block and not (b.section in sections and b.kind not in ("heading", "code")):
+            if b.id not in by_block and not (b.section in sections and b.prose and b.kind != "heading"):
                 continue
             lines.append(f"[block {b.id}] ({b.kind}{', section: ' + b.section if b.section and b.kind != 'heading' else ''})")
             lines.append(texts.get(b.id, b.text))
@@ -437,7 +444,7 @@ def proofread(source: str, audience: str = "general", tone: str = "neutral",
 
     # Phrase- and sentence-level style problems, per block.
     for b in blocks:
-        if b.kind in ("heading", "code") or len(b.text.split()) < 4:
+        if b.kind in ("heading", "code", "table") or len(b.text.split()) < 4:
             continue
         for issue in lint(b.text, profile, grammar=False).issues:
             if issue.code in BLOCK_CODES:
@@ -448,7 +455,7 @@ def proofread(source: str, audience: str = "general", tone: str = "neutral",
     # Rhythm, reading level and patterns that only show across a section.
     sections: dict[str, list[Block]] = {}
     for b in blocks:
-        if b.kind not in ("heading", "code"):
+        if b.kind not in ("heading", "code", "table"):
             sections.setdefault(b.section, []).append(b)
     for name, members in sections.items():
         text = "\n\n".join(m.markdown() for m in members)

@@ -211,7 +211,8 @@ def lint(text: str, profile: Profile | None = None, structured: bool = False,
             [_context(clean, m) for m in dashes],
         ))
 
-    triplets = list(re.finditer(P.TRIPLET, prose, _FLAGS))
+    # A match preceded by a comma is the tail of a longer list ("a, b, c, d and e"), not a triplet.
+    triplets = [m for m in re.finditer(P.TRIPLET, prose, _FLAGS) if not prose[:m.start()].rstrip().endswith(",")]
     allowed_triplets = max(1, n_words // 150)
     if len(triplets) > allowed_triplets:
         issues.append(Issue(

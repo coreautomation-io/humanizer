@@ -1,0 +1,9 @@
+# Product names and terms for humanize check, one per line
+humanizer
+crew
+mlx
+vLLM
+uv
+rmoore2112
+llama.cpp
+Roadmap
