@@ -7,3 +7,6 @@ uv
 rmoore2112
 llama.cpp
 Roadmap
+coreautomation-io
+coreautomation
+io

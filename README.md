@@ -73,7 +73,7 @@ Tested on macOS.
 ### Install
 
 ```bash
-git clone <repository-url> humanizer
+git clone https://github.com/coreautomation-io/humanizer.git
 cd humanizer
 uv tool install --editable .
 ```
@@ -284,7 +284,9 @@ When you add a pattern to `patterns.py`, add a test with a real example, and che
 
 ## License
 
-No license has been chosen yet, so all rights are reserved by the author. Add a `LICENSE` file before sharing the project.
+humanizer is released under the [MIT License](LICENSE).
+
+Copyright (c) 2026 coreautomation-io
 
 ## Acknowledgments
 
