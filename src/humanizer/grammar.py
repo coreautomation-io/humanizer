@@ -118,7 +118,7 @@ def _variants(w: str) -> set[str]:
     for x in list(out):
         if not x.endswith("s"):
             out |= {x + "'s", x + "\u2019s"}  # possessives
-    return out
+    return {x for x in out if len(x) > 1}  # the "s" of "model's" is not a word
 
 
 def auto_dictionary(text: str) -> list[str]:

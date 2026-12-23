@@ -54,6 +54,12 @@ def test_autofix_applies_right_to_left_and_keeps_rest():
     assert [r.rule for r in remaining] == ["TheirToTheyre"]
 
 
+def test_auto_dictionary_reads_a_possessive_heading():
+    words = G.auto_dictionary("## The model's guidelines\n\nText.\n")
+    assert "" not in words and "s" not in words
+    assert "guidelines" in words
+
+
 def test_auto_dictionary():
     words = G.auto_dictionary("Close At Dte uses DTE and Breakeven Band Percent.")
     assert {"DTE", "Dte", "Breakeven", "breakeven", "Band"} <= set(words)
